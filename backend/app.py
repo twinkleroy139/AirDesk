@@ -1,11 +1,14 @@
 import os
 import json
 import socket
+import io
 from pathlib import Path
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Depends, HTTPException, status, UploadFile, File
+from datetime import datetime
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Depends, HTTPException, status, UploadFile, File, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, FileResponse
+from fastapi.responses import HTMLResponse, FileResponse, Response
 from pydantic import BaseModel
+import qrcode
 
 from system_ops import SystemController
 from auth import create_access_token, get_current_user, verify_token
@@ -22,31 +25,106 @@ app.add_middleware(
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 INDEX_PATH = BASE_DIR / "frontend" / "index.html"
+REVIEWS_FILE = BASE_DIR / "backend" / "reviews.json"
 
 class AuthModel(BaseModel):
     username: str
     password: str
 
-# Pull from environment or fallback to defaults
+class ReviewModel(BaseModel):
+    author: str
+    rating: int
+    comment: str
+
 ADMIN_USER = os.getenv("ADMIN_USERNAME", "admin")
 ADMIN_PASS = os.getenv("ADMIN_PASSWORD", "airdesk123")
+
+def get_lan_ip():
+    """Detects the current active local network IP address."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(('8.8.8.8', 80))
+        ip = s.getsockname()[0]
+    except Exception:
+        ip = "127.0.0.1"
+    finally:
+        s.close()
+    return ip
+
+@app.on_event("startup")
+def print_startup_banner():
+    ip = get_lan_ip()
+    port = 5000
+    print("\n" + "=" * 55)
+    print("🚀 AirDesk is Live and Ready!")
+    print(f"📱 Phone Control Link:  http://{ip}:{port}")
+    print(f"💻 PC Host Hub:         http://localhost:{port}")
+    print("=" * 55 + "\n")
 
 @app.get("/", response_class=HTMLResponse)
 def read_root():
     if not INDEX_PATH.exists():
         return f"<h2 style='color:red;'>File Error: index.html not found at path: {INDEX_PATH}</h2>"
-    
     with open(INDEX_PATH, "r", encoding="utf-8") as f:
-        content = f.read()
-        if not content.strip():
-            return "<h2 style='color:red;'>File Error: index.html is EMPTY!</h2>"
-        return content
+        return f.read()
 
 @app.get("/api/info")
-def get_server_info():
-    hostname = socket.gethostname()
-    local_ip = socket.gethostbyname(hostname)
-    return {"hostname": hostname, "local_ip": local_ip, "port": 5000}
+def get_server_info(request: Request):
+    ip = get_lan_ip()
+    client_host = request.client.host if request.client else ""
+    is_host = client_host in ["127.0.0.1", "localhost", ip]
+    return {
+        "local_ip": ip,
+        "port": 5000,
+        "url": f"http://{ip}:5000",
+        "is_host": is_host
+    }
+
+@app.get("/api/qr")
+def generate_qr():
+    url = f"http://{get_lan_ip()}:5000"
+    qr = qrcode.QRCode(box_size=8, border=2)
+    qr.add_data(url)
+    qr.make(fit=True)
+    img = qr.make_image(fill_color="black", back_color="white")
+    
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return Response(content=buf.getvalue(), media_type="image/png")
+
+# --- Community Reviews System ---
+@app.get("/api/reviews")
+def get_reviews():
+    if not REVIEWS_FILE.exists():
+        return []
+    try:
+        with open(REVIEWS_FILE, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return []
+
+@app.post("/api/reviews")
+def add_review(data: ReviewModel):
+    reviews = []
+    if REVIEWS_FILE.exists():
+        try:
+            with open(REVIEWS_FILE, "r", encoding="utf-8") as f:
+                reviews = json.load(f)
+        except Exception:
+            reviews = []
+
+    new_entry = {
+        "author": data.author.strip() or "Anonymous User",
+        "rating": max(1, min(5, data.rating)),
+        "comment": data.comment.strip(),
+        "date": datetime.now().strftime("%Y-%m-%d %H:%M")
+    }
+    reviews.insert(0, new_entry)
+    
+    with open(REVIEWS_FILE, "w", encoding="utf-8") as f:
+        json.dump(reviews, f, indent=2)
+        
+    return {"status": "success", "review": new_entry}
 
 @app.post("/api/login")
 def login(data: AuthModel):
@@ -127,4 +205,4 @@ async def websocket_control(websocket: WebSocket, token: str):
                 SystemController.handle_input_event(data)
                 
     except WebSocketDisconnect:
-        print("Client disconnected from WebSocket")
+        pass
