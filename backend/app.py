@@ -4,7 +4,7 @@ import socket
 import io
 from pathlib import Path
 from datetime import datetime
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Depends, HTTPException, status, UploadFile, File, Request
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Depends, HTTPException, status, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, FileResponse, Response
 from pydantic import BaseModel
@@ -25,6 +25,7 @@ app.add_middleware(
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 INDEX_PATH = BASE_DIR / "frontend" / "index.html"
+DASHBOARD_PATH = BASE_DIR / "frontend" / "dashboard.html"
 REVIEWS_FILE = BASE_DIR / "backend" / "reviews.json"
 
 class AuthModel(BaseModel):
@@ -40,7 +41,6 @@ ADMIN_USER = os.getenv("ADMIN_USERNAME", "admin")
 ADMIN_PASS = os.getenv("ADMIN_PASSWORD", "airdesk123")
 
 def get_lan_ip():
-    """Detects the current active local network IP address."""
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         s.connect(('8.8.8.8', 80))
@@ -56,29 +56,31 @@ def print_startup_banner():
     ip = get_lan_ip()
     port = 5000
     print("\n" + "=" * 55)
-    print("🚀 AirDesk is Live and Ready!")
-    print(f"📱 Phone Control Link:  http://{ip}:{port}")
-    print(f"💻 PC Host Hub:         http://localhost:{port}")
+    print("🚀 AirDesk Server Live!")
+    print(f"📱 Remote Controller:  http://{ip}:{port}")
+    print(f"🖥️ PC Host Hub (QR):   http://localhost:{port}/dashboard")
     print("=" * 55 + "\n")
 
+# Main Remote Control Interface (untouched original index.html)
 @app.get("/", response_class=HTMLResponse)
 def read_root():
     if not INDEX_PATH.exists():
-        return f"<h2 style='color:red;'>File Error: index.html not found at path: {INDEX_PATH}</h2>"
+        return f"<h2 style='color:red;'>File Error: index.html not found</h2>"
     with open(INDEX_PATH, "r", encoding="utf-8") as f:
         return f.read()
 
+# Dedicated PC Connection Hub (QR + Share Link + Reviews)
+@app.get("/dashboard", response_class=HTMLResponse)
+def read_dashboard():
+    if not DASHBOARD_PATH.exists():
+        return f"<h2 style='color:red;'>File Error: dashboard.html not found</h2>"
+    with open(DASHBOARD_PATH, "r", encoding="utf-8") as f:
+        return f.read()
+
 @app.get("/api/info")
-def get_server_info(request: Request):
+def get_server_info():
     ip = get_lan_ip()
-    client_host = request.client.host if request.client else ""
-    is_host = client_host in ["127.0.0.1", "localhost", ip]
-    return {
-        "local_ip": ip,
-        "port": 5000,
-        "url": f"http://{ip}:5000",
-        "is_host": is_host
-    }
+    return {"local_ip": ip, "port": 5000, "url": f"http://{ip}:5000"}
 
 @app.get("/api/qr")
 def generate_qr():
@@ -92,7 +94,7 @@ def generate_qr():
     img.save(buf, format="PNG")
     return Response(content=buf.getvalue(), media_type="image/png")
 
-# --- Community Reviews System ---
+# --- Community Reviews ---
 @app.get("/api/reviews")
 def get_reviews():
     if not REVIEWS_FILE.exists():
