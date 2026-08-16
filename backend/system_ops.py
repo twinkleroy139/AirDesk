@@ -8,7 +8,7 @@ import pyautogui
 
 pyautogui.FAILSAFE = False
 
-# --- Low-Level Windows API Constants ---
+# Windows Low-Level Input Constants
 MOUSEEVENTF_MOVE = 0x0001
 MOUSEEVENTF_LEFTDOWN = 0x0002
 MOUSEEVENTF_LEFTUP = 0x0004
@@ -55,14 +55,12 @@ class SystemController:
                 monitor = sct.monitors[1]
                 sct_img = sct.grab(monitor)
                 img = Image.frombytes("RGB", sct_img.size, sct_img.bgra, "raw", "BGRX")
-                
                 img.thumbnail((1280, 720))
                 
                 buffer = io.BytesIO()
                 img.save(buffer, format="JPEG", quality=quality)
                 return buffer.getvalue()
         except Exception:
-            # Fallback frame for lock screen
             img = Image.new("RGB", (640, 360), color=(15, 15, 20))
             buffer = io.BytesIO()
             img.save(buffer, format="JPEG", quality=20)
@@ -77,6 +75,12 @@ class SystemController:
             dy = int(data.get("dy", 0))
             if dx != 0 or dy != 0:
                 ctypes.windll.user32.mouse_event(MOUSEEVENTF_MOVE, dx, dy, 0, 0)
+
+        elif event_type == "drag_move":
+            dx = int(data.get("dx", 0))
+            dy = int(data.get("dy", 0))
+            if dx != 0 or dy != 0:
+                pyautogui.dragRel(dx, dy, button='left', _pause=False)
 
         elif event_type == "drag_start":
             ctypes.windll.user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
@@ -120,10 +124,6 @@ class SystemController:
             
         elif event_type == "type_text":
             text = data.get("text", "")
-            # Wake up Windows lock screen first with a space event
-            send_native_key(0x20)
-            time.sleep(0.1)
-            
             for char in text:
                 vk = ctypes.windll.user32.VkKeyScanW(ord(char))
                 if vk != -1:

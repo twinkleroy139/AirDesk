@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AirDesk - PC Host Hub</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+        body { background-color: #0f1015; color: #ffffff; display: flex; flex-direction: column; align-items: center; min-height: 100vh; padding: 30px 20px; }
+        
+        .container { width: 100%; max-width: 900px; }
+        .header { text-align: center; margin-bottom: 30px; }
+        .header h1 { font-size: 34px; color: #007bff; font-weight: 800; }
+        .header p { color: #888; font-size: 15px; margin-top: 6px; }
+
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 24px; margin-bottom: 30px; }
+        .card { background: #1a1b23; border: 1px solid #2d303e; border-radius: 14px; padding: 25px; text-align: center; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+        .card h3 { font-size: 18px; margin-bottom: 15px; color: #f0f0f0; }
+
+        .qr-box { background: white; padding: 12px; border-radius: 12px; display: inline-block; margin-bottom: 12px; }
+        .qr-box img { width: 180px; height: 180px; display: block; }
+
+        .link-display { background: #12131a; border: 1px solid #33374b; color: #00e676; padding: 12px 16px; border-radius: 8px; font-family: monospace; font-size: 16px; width: 100%; word-break: break-all; margin: 12px 0 16px 0; }
+        
+        .btn { background: #007bff; color: white; border: none; padding: 12px 20px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 14px; width: 100%; transition: 0.2s; }
+        .btn:hover { background: #0056b3; }
+        .btn-secondary { background: #2a2d3d; margin-top: 10px; }
+        .btn-secondary:hover { background: #383c52; }
+
+        .reviews-panel { background: #1a1b23; border: 1px solid #2d303e; border-radius: 14px; padding: 25px; }
+        .reviews-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 1px solid #2d303e; padding-bottom: 12px; }
+        .reviews-header h3 { font-size: 20px; color: #007bff; }
+        
+        .review-form { display: flex; flex-direction: column; gap: 12px; background: #12131a; padding: 18px; border-radius: 10px; margin-bottom: 20px; border: 1px solid #2d303e; }
+        .review-form input, .review-form textarea, .review-form select { background: #1a1b23; border: 1px solid #33374b; color: white; padding: 10px 14px; border-radius: 6px; font-size: 14px; }
+        .review-form textarea { resize: vertical; }
+
+        .reviews-feed { list-style: none; display: flex; flex-direction: column; gap: 12px; max-height: 300px; overflow-y: auto; }
+        .review-card { background: #15161e; padding: 14px 18px; border-radius: 8px; border-left: 4px solid #007bff; }
+        .review-top { display: flex; justify-content: space-between; font-size: 13px; color: #888; margin-bottom: 6px; }
+        .review-stars { color: #ffc107; font-weight: bold; }
+        .review-body { font-size: 14px; color: #ddd; line-height: 1.4; }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <div class="header">
+            <h1>🖥️ AirDesk Connection Hub</h1>
+            <p>Your local workstation is live and ready to connect from mobile.</p>
+        </div>
+
+        <div class="grid">
+            <!-- QR Scan Card -->
+            <div class="card">
+                <h3>📱 Scan with Android Camera</h3>
+                <div class="qr-box">
+                    <img src="/api/qr" alt="AirDesk Connection QR">
+                </div>
+                <p style="font-size: 12px; color: #888;">Instant direct connection over local Wi-Fi</p>
+            </div>
+
+            <!-- Share Link Card -->
+            <div class="card">
+                <h3>🔗 Direct Remote Link</h3>
+                <p style="font-size: 13px; color: #aaa;">Type or open this URL in your mobile browser:</p>
+                <div id="link-box" class="link-display">Detecting IP...</div>
+                <button class="btn" onclick="copyLink()">📋 Copy Link</button>
+                <button class="btn btn-secondary" onclick="window.location.href='/'">Open Controller UI</button>
+            </div>
+        </div>
+
+        <!-- Reviews & Ratings Section -->
+        <div class="reviews-panel">
+            <div class="reviews-header">
+                <h3>💬 Community Reviews & Ratings</h3>
+                <span id="rating-summary" style="color: #ffc107; font-weight: bold; font-size: 14px;"></span>
+            </div>
+
+            <div class="review-form">
+                <input type="text" id="rev-user" placeholder="Your Name or GitHub Handle">
+                <div style="display: flex; gap: 10px;">
+                    <select id="rev-rating" style="flex: 1;">
+                        <option value="5">⭐⭐⭐⭐⭐ 5/5 - Super Smooth</option>
+                        <option value="4">⭐⭐⭐⭐ 4/5 - Very Good</option>
+                        <option value="3">⭐⭐⭐ 3/5 - Good</option>
+                        <option value="2">⭐⭐ 2/5 - Fair</option>
+                        <option value="1">⭐ 1/5 - Needs Improvement</option>
+                    </select>
+                    <button class="btn" style="width: auto; padding: 0 25px;" onclick="postReview()">Submit</button>
+                </div>
+                <textarea id="rev-text" rows="2" placeholder="Leave your feedback or performance notes..."></textarea>
+            </div>
+
+            <ul id="reviews-list" class="reviews-feed"></ul>
+        </div>
+    </div>
+
+    <script>
+        let liveUrl = "";
+
+        window.addEventListener("DOMContentLoaded", async () => {
+            try {
+                const res = await fetch("/api/info");
+                const data = await res.json();
+                liveUrl = data.url;
+                document.getElementById("link-box").innerText = data.url;
+            } catch (e) {
+                document.getElementById("link-box").innerText = window.location.origin;
+            }
+            fetchReviews();
+        });
+
+        function copyLink() {
+            navigator.clipboard.writeText(liveUrl);
+            alert("Copied to clipboard: " + liveUrl);
+        }
+
+        async function fetchReviews() {
+            try {
+                const res = await fetch("/api/reviews");
+                const reviews = await res.json();
+                const container = document.getElementById("reviews-list");
+                container.innerHTML = "";
+
+                if (!reviews.length) {
+                    container.innerHTML = `<li style="text-align:center; color:#666; padding:15px;">No reviews yet. Be the first to leave one!</li>`;
+                    return;
+                }
+
+                let total = 0;
+                reviews.forEach(r => {
+                    total += r.rating;
+                    const li = document.createElement("li");
+                    li.className = "review-card";
+                    li.innerHTML = `
+                        <div class="review-top">
+                            <span><strong>${r.author}</strong> • ${r.date}</span>
+                            <span class="review-stars">${"⭐".repeat(r.rating)}</span>
+                        </div>
+                        <div class="review-body">${r.comment}</div>
+                    `;
+                    container.appendChild(li);
+                });
+
+                const avg = (total / reviews.length).toFixed(1);
+                document.getElementById("rating-summary").innerText = `★ ${avg} / 5.0 (${reviews.length} reviews)`;
+            } catch (e) {}
+        }
+
+        async function postReview() {
+            const author = document.getElementById("rev-user").value.trim() || "Anonymous";
+            const rating = parseInt(document.getElementById("rev-rating").value);
+            const comment = document.getElementById("rev-text").value.trim();
+
+            if (!comment) {
+                alert("Please write a quick comment!");
+                return;
+            }
+
+            try {
+                const res = await fetch("/api/reviews", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ author, rating, comment })
+                });
+                if (res.ok) {
+                    document.getElementById("rev-text").value = "";
+                    fetchReviews();
+                }
+            } catch (e) {
+                alert("Failed to submit review");
+            }
+        }
+    </script>
+</body>
+</html>
