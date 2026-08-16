@@ -35,7 +35,7 @@
             background: #1a1a24; 
             border: 2px dashed #007bff; 
             border-radius: 12px; 
-            height: 160px; 
+            height: 170px; 
             width: 100%; 
             display: flex; 
             flex-direction: column; 
@@ -45,7 +45,9 @@
             touch-action: none; 
             user-select: none;
             cursor: move;
+            transition: border-color 0.2s;
         }
+        .touchpad-box.dragging { border-color: #00e676; background: #16241a; }
         .touchpad-box p { color: #888; font-size: 13px; pointer-events: none; }
 
         .keypad-panel { background: #1e1e1e; padding: 15px; border-radius: 12px; border: 1px solid #333; margin-bottom: 15px; }
@@ -65,7 +67,6 @@
         .btn-warning { background: #ffc107; color: #000 !important; }
         .btn-primary { background: #007bff; }
 
-        /* File Explorer Styles */
         .file-path-bar { display: flex; gap: 8px; margin-bottom: 12px; }
         .file-path-bar input { flex: 1; padding: 12px; background: #2a2a2a; border: 1px solid #444; color: white; border-radius: 6px; }
         .file-path-bar button { padding: 12px 16px; background: #007bff; border: none; color: white; border-radius: 6px; font-weight: bold; }
@@ -76,7 +77,6 @@
 
         .file-list { list-style: none; background: #1e1e1e; border-radius: 8px; border: 1px solid #333; max-height: 50vh; overflow-y: auto; }
         .file-list li { padding: 12px 15px; border-bottom: 1px solid #2a2a2a; display: flex; justify-content: space-between; align-items: center; font-size: 14px; }
-        .file-list li:hover { background: #2a2a2a; }
         .file-item-name { cursor: pointer; display: flex; align-items: center; gap: 8px; flex: 1; word-break: break-all; }
         .file-dl-btn { background: #007bff; border: none; color: white; padding: 6px 10px; border-radius: 4px; font-size: 12px; cursor: pointer; }
     </style>
@@ -112,8 +112,8 @@
             </div>
 
             <div class="touchpad-box" id="touchpad">
-                <p>👆 Slide to move | Tap = Single Left Click</p>
-                <p style="font-size: 11px; color: #666; margin-top: 4px;">Double-tap & hold = Drag</p>
+                <p id="pad-status">👆 Slide to move | Double-tap & hold to Drag</p>
+                <p style="font-size: 11px; color: #666; margin-top: 4px;">Tap = Single Left Click</p>
             </div>
 
             <div class="keypad-panel">
@@ -174,9 +174,10 @@
         let ws = null;
         let lastTouchX = 0;
         let lastTouchY = 0;
-        let lastTapTime = 0;
-        let isMoved = false;
+        let lastTapEndTime = 0;
+        let singleTapTimeout = null;
         let isDragging = false;
+        let hasMoved = false;
 
         async function login() {
             const user = document.getElementById("username").value;
@@ -241,26 +242,31 @@
             }
         }
 
-        // --- Trackpad Logic ---
+        // --- Touchpad Gesture & Drag Engine ---
         const pad = document.getElementById("touchpad");
+        const padStatus = document.getElementById("pad-status");
 
         pad.addEventListener("touchstart", (e) => {
-            const now = Date.now();
-            const timeSinceLastTap = now - lastTapTime;
-            isMoved = false;
+            if (e.touches.length !== 1) return;
 
-            if (timeSinceLastTap < 260 && e.touches.length === 1) {
+            const now = Date.now();
+            const timeSinceLastEnd = now - lastTapEndTime;
+            hasMoved = false;
+
+            // Double-tap & hold detected within 350ms window
+            if (timeSinceLastEnd < 350) {
+                clearTimeout(singleTapTimeout);
+                singleTapTimeout = null;
                 isDragging = true;
+                pad.classList.add("dragging");
+                padStatus.innerText = "✊ Dragging window / item...";
                 if (ws && ws.readyState === WebSocket.OPEN) {
                     ws.send(JSON.stringify({ type: "drag_start" }));
                 }
             }
-            lastTapTime = now;
 
-            if (e.touches.length === 1) {
-                lastTouchX = e.touches[0].clientX;
-                lastTouchY = e.touches[0].clientY;
-            }
+            lastTouchX = e.touches[0].clientX;
+            lastTouchY = e.touches[0].clientY;
         }, { passive: false });
 
         pad.addEventListener("touchmove", (e) => {
@@ -269,8 +275,8 @@
                 const dx = (e.touches[0].clientX - lastTouchX) * 2.2;
                 const dy = (e.touches[0].clientY - lastTouchY) * 2.2;
                 
-                if (Math.abs(dx) > 2 || Math.abs(dy) > 2) {
-                    isMoved = true;
+                if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
+                    hasMoved = true;
                 }
 
                 lastTouchX = e.touches[0].clientX;
@@ -285,15 +291,25 @@
         pad.addEventListener("touchend", (e) => {
             if (isDragging) {
                 isDragging = false;
+                pad.classList.remove("dragging");
+                padStatus.innerText = "👆 Slide to move | Double-tap & hold to Drag";
                 if (ws && ws.readyState === WebSocket.OPEN) {
                     ws.send(JSON.stringify({ type: "drag_end" }));
                 }
-            } else if (!isMoved && e.changedTouches.length === 1) {
-                sendMouseClick("left");
+                lastTapEndTime = 0;
+            } else if (!hasMoved) {
+                // Buffer single tap so it doesn't collide with a 2nd drag tap
+                lastTapEndTime = Date.now();
+                clearTimeout(singleTapTimeout);
+                singleTapTimeout = setTimeout(() => {
+                    sendMouseClick("left");
+                }, 220);
+            } else {
+                lastTapEndTime = 0;
             }
         });
 
-        // Direct Touch on Screen Stream Image
+        // Direct Screen Click
         const imgEl = document.getElementById("screen-stream");
         imgEl.addEventListener("click", (e) => {
             const rect = imgEl.getBoundingClientRect();
@@ -341,7 +357,7 @@
             });
         }
 
-        // --- Remote File Explorer ---
+        // File Explorer Operations
         async function loadFiles() {
             const path = document.getElementById("current-dir").value;
             try {
@@ -373,7 +389,6 @@
                             dlBtn.className = "file-dl-btn";
                             dlBtn.innerText = "Download";
                             
-                            // Authenticated fetch-based download
                             dlBtn.onclick = async () => {
                                 try {
                                     dlBtn.innerText = "Downloading...";
@@ -381,7 +396,7 @@
                                         headers: { "Authorization": `Bearer ${authToken}` }
                                     });
                                     
-                                    if (!dlRes.ok) throw new Error("Download HTTP error");
+                                    if (!dlRes.ok) throw new Error("Download error");
                                     
                                     const blob = await dlRes.blob();
                                     const blobUrl = window.URL.createObjectURL(blob);
